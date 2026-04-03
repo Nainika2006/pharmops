@@ -124,8 +124,7 @@ const AIInsights = () => {
                         <XAxis dataKey="date" tick={{ fontSize: 10 }} tickFormatter={d => d.slice(5)} />
                         <YAxis tick={{ fontSize: 10 }} />
                         <Tooltip />
-                        <Area type="monotone" dataKey="quantity" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.1}
-                          strokeDasharray={(d: any) => d?.type === 'predicted' ? '5 5' : '0'} />
+                        <Area type="monotone" dataKey="quantity" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.1} />
                       </AreaChart>
                     </ResponsiveContainer>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
