@@ -50,6 +50,6 @@ export async function fetchInventory(params: { search?: string; low_stock?: bool
   const query = new URLSearchParams();
   if (params.search) query.set('search', params.search);
   if (params.low_stock) query.set('low_stock', 'true');
-  const suffix = query.size ? `?${query.toString()}` : '';
+  const suffix = query.toString() ? `?${query.toString()}` : '';
   return apiRequest<InventoryItem[]>(`/api/v1/inventory/${suffix}`);
 }
