@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { AppLayout } from '@/components/AppLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -9,15 +9,29 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { useStoreContext } from '@/contexts/StoreContext';
+import { fetchInventory } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
-import { mockInventory, mockProducts, mockStores, mockTransfers } from '@/data/mockData';
+import { mockProducts, mockStores, mockTransfers } from '@/data/mockData';
 import { Plus, Search, AlertTriangle, ArrowRightLeft, Package, Edit, Trash2 } from 'lucide-react';
 import type { InventoryItem, Product, StockTransfer } from '@/types';
 
 const Inventory = () => {
-  const { selectedStore } = useStoreContext();
   const { hasRole } = useAuth();
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState('');
+  const loadInventory = useCallback(async () => {
+    setLoading(true);
+    setApiError('');
+    try {
+      setInventory(await fetchInventory());
+    } catch (error) {
+      setApiError(error instanceof Error ? error.message : 'Unable to load inventory');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => { void loadInventory(); }, [loadInventory]);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -26,11 +40,10 @@ const Inventory = () => {
   const [transfers, setTransfers] = useState<StockTransfer[]>(mockTransfers);
   const [editItem, setEditItem] = useState<InventoryItem | null>(null);
 
-  const categories = useMemo(() => [...new Set(mockProducts.map(p => p.category))], []);
+  const categories = useMemo(() => [...new Set(inventory.map(item => item.product?.category).filter((value): value is string => Boolean(value)))], [inventory]);
 
   const filteredInventory = useMemo(() => {
-    let items = mockInventory;
-    if (selectedStore !== 'all') items = items.filter(i => i.store_id === selectedStore);
+    let items = inventory;
     if (search) {
       const q = search.toLowerCase();
       items = items.filter(i => i.product?.name.toLowerCase().includes(q) || i.product?.sku.toLowerCase().includes(q) || i.batch_number.toLowerCase().includes(q));
@@ -42,10 +55,11 @@ const Inventory = () => {
       items = items.filter(i => new Date(i.expiry_date).getTime() < threshold);
     }
     return items;
-  }, [selectedStore, search, categoryFilter, statusFilter]);
+  }, [inventory, search, categoryFilter, statusFilter]);
 
-  const lowStockCount = mockInventory.filter(i => i.quantity <= i.reorder_level).length;
-  const expiringCount = mockInventory.filter(i => new Date(i.expiry_date).getTime() - Date.now() < 30 * 86400000).length;
+  const lowStockCount = inventory.filter(i => i.quantity <= i.reorder_level).length;
+  const expiringCount = inventory.filter(i => new Date(i.expiry_date).getTime() - Date.now() < 30 * 86400000).length;
+  const skuCount = new Set(inventory.map(item => item.product_id)).size;
 
   const getExpiryBadge = (date: string) => {
     const days = Math.floor((new Date(date).getTime() - Date.now()) / 86400000);
@@ -80,7 +94,7 @@ const Inventory = () => {
           <Card><CardContent className="p-4"><p className="text-2xl font-bold text-foreground">{filteredInventory.length}</p><p className="text-xs text-muted-foreground">Total Items</p></CardContent></Card>
           <Card className={lowStockCount > 0 ? 'border-destructive/50' : ''}><CardContent className="p-4"><p className="text-2xl font-bold text-destructive">{lowStockCount}</p><p className="text-xs text-muted-foreground">Low Stock</p></CardContent></Card>
           <Card className={expiringCount > 0 ? 'border-destructive/50' : ''}><CardContent className="p-4"><p className="text-2xl font-bold text-destructive">{expiringCount}</p><p className="text-xs text-muted-foreground">Expiring Soon</p></CardContent></Card>
-          <Card><CardContent className="p-4"><p className="text-2xl font-bold text-foreground">{mockProducts.length}</p><p className="text-xs text-muted-foreground">Total SKUs</p></CardContent></Card>
+          <Card><CardContent className="p-4"><p className="text-2xl font-bold text-foreground">{skuCount}</p><p className="text-xs text-muted-foreground">Total SKUs</p></CardContent></Card>
         </div>
 
         <Tabs defaultValue="inventory">
@@ -114,6 +128,8 @@ const Inventory = () => {
               </Select>
             </div>
 
+            {apiError && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{apiError} <Button variant="outline" size="sm" className="ml-2" onClick={() => void loadInventory()}>Retry</Button></div>}
+            {loading && <p className="text-sm text-muted-foreground">Loading inventory from the server...</p>}
             {/* Table */}
             <Card>
               <CardContent className="p-0">
@@ -131,11 +147,12 @@ const Inventory = () => {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
+                    {!loading && !apiError && filteredInventory.length === 0 && <TableRow><TableCell colSpan={8} className="py-8 text-center text-muted-foreground">No inventory records found in the database.</TableCell></TableRow>}
                     {filteredInventory.slice(0, 50).map(item => (
                       <TableRow key={item.id} className={item.quantity <= item.reorder_level ? 'bg-destructive/5' : ''}>
                         <TableCell className="font-medium text-foreground">{item.product?.name}</TableCell>
                         <TableCell className="hidden md:table-cell text-muted-foreground">{item.product?.sku}</TableCell>
-                        <TableCell className="hidden lg:table-cell text-muted-foreground">{item.store?.name}</TableCell>
+                        <TableCell className="hidden lg:table-cell text-muted-foreground">{item.store?.name ?? item.store_id}</TableCell>
                         <TableCell className="text-muted-foreground">{item.batch_number}</TableCell>
                         <TableCell className="text-right">
                           <span className={item.quantity <= item.reorder_level ? 'text-destructive font-medium' : 'text-foreground'}>{item.quantity}</span>
@@ -198,13 +215,13 @@ const Inventory = () => {
 
           <TabsContent value="alerts" className="space-y-4">
             <div className="space-y-3">
-              {mockInventory.filter(i => i.quantity <= i.reorder_level).slice(0, 20).map(item => (
+              {inventory.filter(i => i.quantity <= i.reorder_level).slice(0, 20).map(item => (
                 <Card key={item.id} className="border-destructive/30">
                   <CardContent className="p-4 flex items-center gap-3">
                     <AlertTriangle className="h-5 w-5 text-destructive shrink-0" />
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-foreground">{item.product?.name}</p>
-                      <p className="text-sm text-muted-foreground">{item.store?.name} — Batch: {item.batch_number}</p>
+                      <p className="text-sm text-muted-foreground">{item.store?.name ?? item.store_id} — Batch: {item.batch_number}</p>
                     </div>
                     <div className="text-right shrink-0">
                       <p className="text-sm font-medium text-destructive">{item.quantity} remaining</p>
