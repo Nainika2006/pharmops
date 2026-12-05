@@ -71,11 +71,12 @@ def _serialize(item):
 def list_inventory(store_id: Optional[UUID] = None, search: Optional[str] = None,
                    low_stock: bool = False, db: Session = Depends(get_db),
                    current_user: models.User = Depends(get_current_user)):
-    query = db.query(models.InventoryItem).options(joinedload(models.InventoryItem.product))
-    if store_id:
-        query = query.filter(models.InventoryItem.store_id == store_id)
-    elif current_user.store_id:
+    query = db.query(models.InventoryItem).join(models.Product).options(joinedload(models.InventoryItem.product))
+    # Store-scoped users must never be able to query another store by changing the URL.
+    if current_user.store_id:
         query = query.filter(models.InventoryItem.store_id == current_user.store_id)
+    elif store_id:
+        query = query.filter(models.InventoryItem.store_id == store_id)
     if search:
         term = f"%{search.strip()}%"
         query = query.join(models.Product).filter(
