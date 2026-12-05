@@ -1,6 +1,7 @@
 from pydantic import BaseModel, EmailStr
 from typing import Optional
 from uuid import UUID
+from datetime import datetime
 
 class LoginRequest(BaseModel):
     username: str
@@ -19,6 +20,7 @@ class UserResponse(BaseModel):
     role: str
     store_id: Optional[UUID] = None
     is_active: bool
+    created_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True
